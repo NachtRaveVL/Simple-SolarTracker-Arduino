@@ -1044,6 +1044,16 @@ void Helioduino::suspend()
         }
     #endif
 
+    // Take a fixed-size snapshot so deactivation listeners may update the
+    // registry without invalidating this shutdown pass or allocating heap storage.
+    Vector<SharedPtr<HelioObject>, HELIO_SYS_OBJECTS_MAXSIZE> objects;
+    for (auto iter = _objects.begin(); iter != _objects.end(); ++iter) {
+        if (iter->second && (iter->second->isActuatorType())) { objects.push_back(iter->second); }
+    }
+    for (auto iter = objects.begin(); iter != objects.end(); ++iter) {
+        if ((*iter)->isActuatorType()) { static_pointer_cast<HelioActuator>(*iter)->cancelActivations(); }
+    }
+
     #ifdef HELIO_USE_VERBOSE_OUTPUT
         Serial.println(F("Helioduino::suspend System suspended!")); flushYield();
     #endif

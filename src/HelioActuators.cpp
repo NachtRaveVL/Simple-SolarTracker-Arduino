@@ -45,6 +45,24 @@ HelioActuator::HelioActuator(const HelioActuatorData *dataIn)
     _parentPanel.initObject(dataIn->panelName);
 }
 
+void HelioActuator::cancelActivations()
+{
+    // Release requests while accounting for the time already spent on each.
+    while (_handles.size()) {
+        auto handleIter = _handles.end() - 1;
+        auto handle = *handleIter;
+        if (handle && handle->actuator.get() == this) {
+            handle->unset();
+            handle->activation.duration = 0;
+        } else {
+            _handles.erase(handleIter);
+        }
+    }
+
+    _needsUpdate = false;
+    if (_enabled) { _disableActuator(); }
+}
+
 void HelioActuator::update()
 {
     HelioObject::update();

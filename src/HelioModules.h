@@ -45,7 +45,7 @@ class HelioObjectRegistration {
 public:
     // Adds object to system, returning success
     bool registerObject(SharedPtr<HelioObject> obj);
-    // Removes object from system, returning success
+    // Removes object from system, stopping active actuator output and cancelling its activations, returning success
     bool unregisterObject(SharedPtr<HelioObject> obj);
 
     // Searches for object by id key (nullptr return = no obj by that id, position index may use HELIO_POS_SEARCH* defines)
