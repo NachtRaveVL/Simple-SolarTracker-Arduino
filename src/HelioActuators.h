@@ -168,6 +168,7 @@ public:
                             Pair<float,float> travelRange = make_pair(0.0f, FLT_UNDEF),
                             int classType = RelayMotor);
     HelioRelayMotorActuator(const HelioMotorActuatorData *dataIn);
+    virtual ~HelioRelayMotorActuator();
 
     virtual void update() override;
     virtual SharedPtr<HelioObjInterface> getSharedPtrFor(const HelioObjInterface *obj) const override;

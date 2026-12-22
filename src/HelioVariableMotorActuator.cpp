@@ -83,8 +83,8 @@ void HelioVariableMotorActuator::update()
     _minimum.updateIfNeeded(true);
     _maximum.updateIfNeeded(true);
 
-    if (_enabled && _travelTimeStart) {
-        millis_t time = nzMillis();
+    if (_enabled) {
+        millis_t time = millis();
         if (time - _travelTimeAccum >= HELIO_ACT_TRAVELCALC_UPDATEMS) {
             handleTravelTime(time);
         }
@@ -147,6 +147,9 @@ void HelioVariableMotorActuator::_enableActuator(float intensity)
     }
 
     bool wasEnabled = _enabled;
+    if (wasEnabled && !isFPEqual(_signedIntensity, intensity)) {
+        handleTravelTime(millis());
+    }
     _signedIntensity = intensity;
     _intensity = fabsf(intensity);
     _enabled = true;
@@ -168,16 +171,16 @@ void HelioVariableMotorActuator::_disableActuator()
 
 void HelioVariableMotorActuator::handleActivation()
 {
-    millis_t time = nzMillis();
+    millis_t time = millis();
 
     if (_enabled) {
         _travelTimeStart = _travelTimeAccum = time;
         _travelDistAccum = 0.0f;
         _travelPosStart = _position.getMeasurementValue(true);
-    } else if (_travelTimeStart) {
-        handleTravelTime(time);
+    } else {
+        if (time != _travelTimeAccum) { handleTravelTime(time); }
 
-        if (_coastTimeMillis && _contSpeed.value > FLT_EPSILON) {
+        if (!getPositionSensor() && _coastTimeMillis && _contSpeed.value > FLT_EPSILON) {
             float coastDistance = getCoastDistance(getDistanceUnits());
             _travelDistAccum += _signedIntensity < 0.0f ? -coastDistance : coastDistance;
             float estimatedPosition = _travelPosStart + _travelDistAccum;
@@ -186,7 +189,7 @@ void HelioVariableMotorActuator::handleActivation()
             _position.setMeasurement(estimatedPosition);
         }
 
-        _travelTimeStart = 0;
+        _travelTimeStart = _travelTimeAccum = 0;
     }
 
     HelioActuator::handleActivation();
