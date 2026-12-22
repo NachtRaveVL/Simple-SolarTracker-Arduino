@@ -58,7 +58,7 @@ void HelioActuator::update()
     bool forced = false;
     if (_handles.size()) {
         for (auto handleIter = _handles.begin(); handleIter != _handles.end();) {
-            if (_enabled && (*handleIter)->isActive()) {
+            if ((*handleIter)->isActive() && (_enabled || (*handleIter)->isTimedStop())) {
                 (*handleIter)->elapseTo(time);
             }
             if ((*handleIter)->actuator.get() != this || !(*handleIter)->isValid() || (*handleIter)->isDone()) {
@@ -75,9 +75,12 @@ void HelioActuator::update()
     // Enablement checking
     bool canEnable = _handles.size() && (forced || getCanEnable());
 
-    if (!canEnable && (_enabled || _needsUpdate)) { // If enabled and shouldn't be (unless force enabled)
-        _disableActuator();
-    } else if (canEnable && (!_enabled || _needsUpdate)) { // If can enable and isn't (maybe force enabled)
+    if (!canEnable) { // No eligible activation, including a pending dwell.
+        if (_enabled || _needsUpdate) { _disableActuator(); }
+        for (auto handleIter = _handles.begin(); handleIter != _handles.end(); ++handleIter) {
+            (*handleIter)->checkTime = 0;
+        }
+    } else if (!_enabled || _needsUpdate) { // If can enable and isn't (maybe force enabled)
         float drivingIntensity = 0.0f;
 
         // Determine what driving intensity [-1,1] actuator should use
@@ -185,8 +188,11 @@ void HelioActuator::update()
 
         _enableActuator(drivingIntensity);
         if (!_enabled) {
+            // A selected finite zero-drive request must elapse while the output is off.
+            // Do not run the clocks of queued, untimed or denied nonzero requests.
+            const bool dwelling = isFPEqual(drivingIntensity, 0.0f);
             for (auto handleIter = _handles.begin(); handleIter != _handles.end(); ++handleIter) {
-                (*handleIter)->checkTime = 0;
+                if (!dwelling || !(*handleIter)->isTimedStop()) { (*handleIter)->checkTime = 0; }
             }
         }
     }
@@ -280,7 +286,7 @@ void HelioActuator::handleActivation()
         getLogger()->logActivation(this);
     } else {
         for (auto handleIter = _handles.begin(); handleIter != _handles.end(); ++handleIter) {
-            if ((*handleIter)->checkTime) { (*handleIter)->checkTime = 0; }
+            if (!(*handleIter)->isTimedStop()) { (*handleIter)->checkTime = 0; }
         }
 
         getLogger()->logDeactivation(this);

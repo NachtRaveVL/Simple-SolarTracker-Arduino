@@ -229,7 +229,8 @@ public:
     // Guaranteed to be called with final finished activation.
     void setUpdateSlot(const Slot<HelioActuatorAttachment *> &updateSlot);
     inline void setUpdateFunction(void (*updateFunctionPtr)(HelioActuatorAttachment *)) { setUpdateSlot(FunctionSlot<HelioActuatorAttachment *>(updateFunctionPtr)); }
-    template<class U> inline void setUpdateMethod(void (U::*updateMethodPtr)(HelioActivationHandle *), U *updateClassInst = nullptr) { setUpdateSlot(MethodSlot<U,HelioActuatorAttachment *>(updateClassInst ? updateClassInst : reinterpret_cast<U *>(_parent), updateMethodPtr)); }
+    template<class U> inline void setUpdateMethod(void (U::*updateMethodPtr)(HelioActuatorAttachment *), U *updateClassInst) { if (updateClassInst) { setUpdateSlot(MethodSlot<U,HelioActuatorAttachment *>(updateClassInst, updateMethodPtr)); } }
+    template<class U> inline void setUpdateMethod(void (U::*updateMethodPtr)(HelioActuatorAttachment *)) { setUpdateMethod(updateMethodPtr, static_cast<U *>(_parent)); }
     const Slot<HelioActuatorAttachment *> *getUpdateSlot() const { return _updateSlot; }
 
     inline const HelioActivationHandle &getActivationHandle() const { return _actHandle; }
