@@ -105,10 +105,11 @@ protected:
     Helio_EnableMode _enableMode;                           // Handle activation mode
     Vector<HelioActivationHandle *> _handles;               // Activation handles array
     HelioSingleMeasurement _contPowerUsage;                 // Continuous power draw
+    // Keep the activation signal alive while parent attachments detach.
+    Signal<HelioActuator *, HELIO_ACTUATOR_SIGNAL_SLOTS> _activateSignal; // Activation update signal
     HelioAttachment _parentRail;                            // Parent power rail attachment
     HelioAttachment _parentPanel;                           // Parent solar panel attachment
     const HelioCalibrationData *_calibrationData;           // Calibration data
-    Signal<HelioActuator *, HELIO_ACTUATOR_SIGNAL_SLOTS> _activateSignal; // Activation update signal
 
     virtual HelioData *allocateData() const override;
     virtual void saveToData(HelioData *dataOut) override;

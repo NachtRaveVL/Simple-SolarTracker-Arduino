@@ -58,8 +58,12 @@ struct HelioActivationHandle {
     HelioActivationHandle(const HelioActivationHandle &handle);
     ~HelioActivationHandle();
     HelioActivationHandle &operator=(SharedPtr<HelioActuator> actuator);
-    inline HelioActivationHandle &operator=(const HelioActivation &activationIn) { activation = activationIn; return *this; }
-    inline HelioActivationHandle &operator=(const HelioActivationHandle &handle) { activation = handle.activation; return operator=(handle.actuator); }
+    HelioActivationHandle &operator=(const HelioActivation &activationIn);
+    inline HelioActivationHandle &operator=(const HelioActivationHandle &handle) {
+        if (this == &handle) { return *this; }
+        if (actuator == handle.actuator) { return operator=(handle.activation); }
+        unset(); activation = handle.activation; return operator=(handle.actuator);
+    }
 
     // Disconnects activation from an actuator (removes handle reference from actuator)
     void unset();

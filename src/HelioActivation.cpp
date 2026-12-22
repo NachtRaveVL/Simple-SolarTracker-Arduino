@@ -35,6 +35,14 @@ HelioActivationHandle &HelioActivationHandle::operator=(SharedPtr<HelioActuator>
     return *this;
 }
 
+HelioActivationHandle &HelioActivationHandle::operator=(const HelioActivation &activationIn)
+{
+    if (isActive()) { elapseTo(); }
+    activation = activationIn;
+    if (actuator) { actuator->setNeedsUpdate(); }
+    return *this;
+}
+
 void HelioActivationHandle::unset()
 {
     if (isActive()) { elapseTo(); }

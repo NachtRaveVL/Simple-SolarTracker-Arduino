@@ -29,7 +29,7 @@ HelioMeasurement *newMeasurementObjectFromSubData(const HelioMeasurementData *da
 
 float getMeasurementValue(const HelioMeasurement *measurement, uint8_t measurementRow, float binScale)
 {
-    if (measurement) {
+    if (measurement && measurementRow < getMeasurementRowCount(measurement)) {
         switch (measurement->type) {
             case HelioMeasurement::Binary:
                 return ((HelioBinaryMeasurement *)measurement)->state ? binScale : 0.0f;
@@ -47,7 +47,7 @@ float getMeasurementValue(const HelioMeasurement *measurement, uint8_t measureme
 
 Helio_UnitsType getMeasurementUnits(const HelioMeasurement *measurement, uint8_t measurementRow, Helio_UnitsType binUnits)
 {
-    if (measurement) {
+    if (measurement && measurementRow < getMeasurementRowCount(measurement)) {
         switch (measurement->type) {
             case HelioMeasurement::Binary:
                 return binUnits;
@@ -65,12 +65,19 @@ Helio_UnitsType getMeasurementUnits(const HelioMeasurement *measurement, uint8_t
 
 uint8_t getMeasurementRowCount(const HelioMeasurement *measurement)
 {
-    return measurement ? max(1, (int)(measurement->type)) : 0;
+    if (!measurement) { return 0; }
+    switch (measurement->type) {
+        case HelioMeasurement::Binary:
+        case HelioMeasurement::Single: return 1;
+        case HelioMeasurement::Double: return 2;
+        case HelioMeasurement::Triple: return 3;
+        default: return 0;
+    }
 }
 
 HelioSingleMeasurement getAsSingleMeasurement(const HelioMeasurement *measurement, uint8_t measurementRow, float binScale, Helio_UnitsType binUnits)
 {
-    if (measurement) {
+    if (measurement && measurementRow < getMeasurementRowCount(measurement)) {
         switch (measurement->type) {
             case HelioMeasurement::Binary:
                 return ((HelioBinaryMeasurement *)measurement)->getAsSingleMeasurement(binScale, binUnits);

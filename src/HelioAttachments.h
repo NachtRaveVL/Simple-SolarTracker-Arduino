@@ -18,6 +18,7 @@ class HelioDriverAttachment;
 #include "HelioObject.h"
 #include "HelioMeasurements.h"
 #include "HelioActivation.h"
+#include <math.h>
 
 // Delay/Dynamic Loaded/Linked Object Reference
 // Simple class for delay loading objects that get references to others during object
@@ -179,13 +180,18 @@ public:
     HelioActuatorAttachment(const HelioActuatorAttachment &attachment);
     HelioActuatorAttachment &operator=(const HelioActuatorAttachment &attachment);
     virtual ~HelioActuatorAttachment();
+    virtual void attachObject() override;
+    virtual void detachObject() override;
 
     // Updates with actuator activation handle. Does not call actuator's update() (handled by system).
     virtual void updateIfNeeded(bool poll = false) override;
 
     // A rate multiplier is used to adjust either the intensity or duration of activations,
     // which depends on whenever they operate in binary mode (on/off) or variably (ranged).
-    inline void setRateMultiplier(float rateMultiplier) { if (!isFPEqual(_rateMultiplier, rateMultiplier)) { _rateMultiplier = rateMultiplier; applySetup(); } }
+    inline void setRateMultiplier(float rateMultiplier) {
+        if (!isfinite(rateMultiplier) || rateMultiplier < 0.0f || isFPEqual(rateMultiplier, 0.0f)) { rateMultiplier = 0.0f; }
+        if (!isFPEqual(_rateMultiplier, rateMultiplier)) { _rateMultiplier = rateMultiplier; applySetup(); }
+    }
     inline float getRateMultiplier() const { return _rateMultiplier; }
 
     // Activations are set up first by calling one of these methods. This configures the
@@ -268,6 +274,7 @@ class HelioSensorAttachment : public HelioSignalAttachment<const HelioMeasuremen
 public:
     HelioSensorAttachment(HelioObjInterface *parent = nullptr, hposi_t subIndex = 0, uint8_t measurementRow = 0);
     HelioSensorAttachment(const HelioSensorAttachment &attachment);
+    HelioSensorAttachment &operator=(const HelioSensorAttachment &attachment);
     virtual ~HelioSensorAttachment();
 
     virtual void attachObject() override;

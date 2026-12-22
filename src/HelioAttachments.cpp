@@ -62,7 +62,9 @@ SharedPtr<HelioObjInterface> HelioDLinkObject::resolveObject()
 {
     if (_obj || !isSet()) { return _obj; }
     if (Helioduino::_activeInstance) {
-        _obj = static_pointer_cast<HelioObjInterface>(Helioduino::_activeInstance->_objects[_key]);
+        auto &objects = Helioduino::_activeInstance->_objects;
+        auto found = objects.find(_key);
+        if (found != objects.end()) { _obj = static_pointer_cast<HelioObjInterface>(found->second); }
     }
     if (_obj && _keyStr) {
         free((void *)_keyStr); _keyStr = nullptr;
@@ -225,28 +227,35 @@ void HelioActuatorAttachment::setUpdateSlot(const Slot<HelioActuatorAttachment *
 
 void HelioActuatorAttachment::applySetup()
 {
-    if (_actSetup.isValid()) {
-        if (isFPEqual(_rateMultiplier, 1.0f)) {
-            _actHandle.activation = _actSetup;
-        } else {
-            _actHandle.activation.direction = _actSetup.direction;
-            _actHandle.activation.flags = _actSetup.flags;
-
-            if (resolve() && get()->isAnyBinaryClass()) { // Duration based change for rate multiplier
-                _actHandle.activation.intensity = _actSetup.intensity;
-                if (!_actHandle.isUntimed()) {
-                    _actHandle.activation.duration = _actSetup.duration * _rateMultiplier;
-                } else { // cannot directly use rate multiplier
-                    _actHandle.activation.duration = _actSetup.duration;
-                }
-            } else { // Intensity based change for rate multiplier
-                _actHandle.activation.intensity = _actSetup.intensity * _rateMultiplier;
-                _actHandle.activation.duration = _actSetup.duration;
+    if (!_actSetup.isValid()) { return; }
+    auto activation = _actSetup;
+    if (isFPEqual(_rateMultiplier, 0.0f)) {
+        activation.duration = 0;
+        activation.intensity = 0.0f;
+    } else if (!isFPEqual(_rateMultiplier, 1.0f)) {
+        if (resolve() && get()->isAnyBinaryClass()) {
+            if (!_actSetup.isUntimed()) {
+                const double scaled = (double)_actSetup.duration * _rateMultiplier;
+                const millis_t maxFinite = (millis_t)-2;
+                activation.duration = scaled >= (double)maxFinite ? maxFinite : (millis_t)scaled;
             }
+        } else {
+            activation.intensity = constrain(_actSetup.intensity * _rateMultiplier, 0.0f, 1.0f);
         }
-
-        if (isActivated() && resolve()) { get()->setNeedsUpdate(); }
     }
+    _actHandle = activation;
+}
+
+void HelioActuatorAttachment::attachObject()
+{
+    HelioSignalAttachment<HelioActuator *, HELIO_ACTUATOR_SIGNAL_SLOTS>::attachObject();
+    applySetup();
+}
+
+void HelioActuatorAttachment::detachObject()
+{
+    _actHandle.unset();
+    HelioSignalAttachment<HelioActuator *, HELIO_ACTUATOR_SIGNAL_SLOTS>::detachObject();
 }
 
 
@@ -258,11 +267,39 @@ HelioSensorAttachment::HelioSensorAttachment(HelioObjInterface *parent, hposi_t 
 }
 
 HelioSensorAttachment::HelioSensorAttachment(const HelioSensorAttachment &attachment)
-    : HelioSignalAttachment<const HelioMeasurement *, HELIO_SENSOR_SIGNAL_SLOTS>(attachment),
-      _measurement(attachment._measurement), _measurementRow(attachment._measurementRow),
-      _convertParam(attachment._convertParam), _needsMeasurement(attachment._needsMeasurement)
+    : HelioSensorAttachment(attachment._parent, attachment._subIndex, attachment._measurementRow)
 {
-    setHandleSlot(*attachment._handleSlot);
+    _measurement = attachment._measurement;
+    _convertParam = attachment._convertParam;
+    _needsMeasurement = attachment._needsMeasurement;
+    MethodSlot<HelioSensorAttachment, const HelioMeasurement *> originalDefault(
+        const_cast<HelioSensorAttachment *>(&attachment), &HelioSensorAttachment::handleMeasurement);
+    if (attachment._handleSlot && !originalDefault.operator==(attachment._handleSlot)) {
+        setHandleSlot(*attachment._handleSlot);
+    }
+    initObject(attachment._obj);
+}
+
+HelioSensorAttachment &HelioSensorAttachment::operator=(const HelioSensorAttachment &attachment)
+{
+    if (this != &attachment) {
+        setObject(static_cast<const HelioObjInterface *>(nullptr));
+        setParent(attachment._parent);
+        setParentSubIndex(attachment._subIndex);
+        _measurement = attachment._measurement;
+        _measurementRow = attachment._measurementRow;
+        _convertParam = attachment._convertParam;
+        _needsMeasurement = attachment._needsMeasurement;
+        MethodSlot<HelioSensorAttachment, const HelioMeasurement *> originalDefault(
+            const_cast<HelioSensorAttachment *>(&attachment), &HelioSensorAttachment::handleMeasurement);
+        if (attachment._handleSlot && !originalDefault.operator==(attachment._handleSlot)) {
+            setHandleSlot(*attachment._handleSlot);
+        } else {
+            setHandleMethod(&HelioSensorAttachment::handleMeasurement, this);
+        }
+        initObject(attachment._obj);
+    }
+    return *this;
 }
 
 HelioSensorAttachment::~HelioSensorAttachment()
@@ -325,7 +362,8 @@ void HelioSensorAttachment::setMeasurementUnits(Helio_UnitsType units, float con
 void HelioSensorAttachment::handleMeasurement(const HelioMeasurement *measurement)
 {
     if (measurement && measurement->frame) {
-        setMeasurement(getAsSingleMeasurement(measurement, _measurementRow));
+        auto sample = getAsSingleMeasurement(measurement, _measurementRow);
+        if (sample.isSet()) { setMeasurement(sample); }
     }
 }
 

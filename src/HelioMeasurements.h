@@ -123,7 +123,7 @@ struct HelioDoubleMeasurement : public HelioMeasurement {
 
     void saveToData(HelioMeasurementData *dataOut, uint8_t measurementRow = 0, unsigned int additionalDecPlaces = 0) const;
 
-    inline HelioSingleMeasurement getAsSingleMeasurement(uint8_t measurementRow) { return HelioSingleMeasurement(value[measurementRow], units[measurementRow], timestamp, frame); }
+    inline HelioSingleMeasurement getAsSingleMeasurement(uint8_t measurementRow) { return measurementRow < 2 ? HelioSingleMeasurement(value[measurementRow], units[measurementRow], timestamp, frame) : HelioSingleMeasurement(0.0f, Helio_UnitsType_Undefined, 0, 0); }
 };
 
 // Triple Value Sensor Data Measurement
@@ -144,8 +144,8 @@ struct HelioTripleMeasurement : public HelioMeasurement {
 
     void saveToData(HelioMeasurementData *dataOut, uint8_t measurementRow = 0, unsigned int additionalDecPlaces = 0) const;
 
-    inline HelioSingleMeasurement getAsSingleMeasurement(uint8_t measurementRow) { return HelioSingleMeasurement(value[measurementRow], units[measurementRow], timestamp, frame); }
-    inline HelioDoubleMeasurement getAsDoubleMeasurement(uint8_t measurementRow1, uint8_t measurementRow2) { return HelioDoubleMeasurement(value[measurementRow1], units[measurementRow1], value[measurementRow2], units[measurementRow2], timestamp, frame); }
+    inline HelioSingleMeasurement getAsSingleMeasurement(uint8_t measurementRow) { return measurementRow < 3 ? HelioSingleMeasurement(value[measurementRow], units[measurementRow], timestamp, frame) : HelioSingleMeasurement(0.0f, Helio_UnitsType_Undefined, 0, 0); }
+    inline HelioDoubleMeasurement getAsDoubleMeasurement(uint8_t measurementRow1, uint8_t measurementRow2) { return measurementRow1 < 3 && measurementRow2 < 3 ? HelioDoubleMeasurement(value[measurementRow1], units[measurementRow1], value[measurementRow2], units[measurementRow2], timestamp, frame) : HelioDoubleMeasurement(0.0f, Helio_UnitsType_Undefined, 0.0f, Helio_UnitsType_Undefined, 0, 0); }
 };
 
 

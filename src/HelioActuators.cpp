@@ -433,17 +433,25 @@ HelioRelayMotorActuator::~HelioRelayMotorActuator()
 
 void HelioRelayMotorActuator::update()
 {
-    HelioActuator::update();
-
     _position.updateIfNeeded(true);
     _speed.updateIfNeeded(true);
     _minimum.updateIfNeeded(true);
     _maximum.updateIfNeeded(true);
 
+    if (_enabled && ((_intensity < 0.0f && isMinTravel(true)) || (_intensity > 0.0f && isMaxTravel(true)))) {
+        _disableActuator();
+        setNeedsUpdate();
+    }
+    HelioActuator::update();
+
     if (_enabled) {
         millis_t time = millis();
         if (time - _travelTimeAccum >= HELIO_ACT_TRAVELCALC_UPDATEMS) {
             handleTravelTime(time);
+            if ((_intensity < 0.0f && isMinTravel(false)) || (_intensity > 0.0f && isMaxTravel(false))) {
+                _disableActuator();
+                setNeedsUpdate();
+            }
         }
     }
 }
@@ -457,11 +465,7 @@ SharedPtr<HelioObjInterface> HelioRelayMotorActuator::getSharedPtrFor(const Heli
 
 bool HelioRelayMotorActuator::getCanEnable()
 {
-    if (_outputPin2.isValid() && HelioRelayActuator::getCanEnable()) {
-        return (!isMinTravel(true) || _intensity >= 0) &&
-               (!isMaxTravel(true) || _intensity <= 0);
-    }
-    return false;
+    return _outputPin2.isValid() && HelioRelayActuator::getCanEnable();
 }
 
 float HelioRelayMotorActuator::getDriveIntensity() const
@@ -472,7 +476,9 @@ float HelioRelayMotorActuator::getDriveIntensity() const
 void HelioRelayMotorActuator::_enableActuator(float intensity)
 {
     intensity = constrain(intensity, -1.0f, 1.0f);
-    if (isFPEqual(intensity, 0.0f)) { _disableActuator(); return; }
+    if (isFPEqual(intensity, 0.0f) ||
+        (intensity < 0.0f && isMinTravel(true)) ||
+        (intensity > 0.0f && isMaxTravel(true))) { _disableActuator(); return; }
 
     if (_outputPin.isValid() && _outputPin2.isValid()) {
         bool wasEnabled = _enabled;
@@ -648,13 +654,15 @@ Pair<float,float> HelioRelayMotorActuator::getTravelRange() const
 bool HelioRelayMotorActuator::isMinTravel(bool poll)
 {
     if (_minimum.isTriggered(poll)) { return true; }
-    return _position.getMeasurementValue(poll) <= _travelRange.first + FLT_EPSILON;
+    auto position = _position.getMeasurement(poll);
+    return position.isSet() && position.value <= _travelRange.first + FLT_EPSILON;
 }
 
 bool HelioRelayMotorActuator::isMaxTravel(bool poll)
 {
     if (_maximum.isTriggered(poll)) { return true; }
-    return _position.getMeasurementValue(poll) >= _travelRange.second - FLT_EPSILON;
+    auto position = _position.getMeasurement(poll);
+    return position.isSet() && position.value >= _travelRange.second - FLT_EPSILON;
 }
 
 HelioSensorAttachment &HelioRelayMotorActuator::getPositionSensorAttachment()
@@ -792,6 +800,7 @@ void HelioVariableActuator::_enableActuator(float intensity)
 {
     bool wasEnabled = _enabled;
     intensity = constrain(intensity, 0.0f, 1.0f);
+    if (isFPEqual(intensity, 0.0f)) { _disableActuator(); return; }
 
     if (_outputPin.isValid()) {
         _enabled = true;

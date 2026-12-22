@@ -172,8 +172,99 @@ static void testMeasurementTimeout()
     hostUseRealMillis();
 }
 
+// Normal runtime regression: a running load must retain its rail allocation.
+static void testRailSchedulingAndRates()
+{
+    hostSetMillis(500);
+    Helioduino controller;
+    controller.init();
+    auto a = controller.addPanelHeaterRelay(5);
+    auto b = controller.addPanelHeaterRelay(6);
+    auto simple = controller.addSimplePowerRail(Helio_RailType_DC12V, 1);
+    auto regulated = controller.addRegulatedPowerRail(Helio_RailType_DC12V, 100.0f);
+    assert(a && b && simple && regulated);
+    a->setParentRail(simple);
+    b->setParentRail(simple);
+    a->setEnableMode(Helio_EnableMode_InOrder);
+    b->setEnableMode(Helio_EnableMode_InOrder);
+    auto first = a->HelioActuator::enableActuator(Helio_DirectionMode_Forward, 1.0f, 100);
+    auto second = b->HelioActuator::enableActuator(Helio_DirectionMode_Forward, 1.0f, 100);
+    for (int i = 0; i < 5; ++i) {
+        a->update(); b->update();
+        assert(a->isEnabled() && !b->isEnabled() && simple->getActiveCount() == 1);
+        hostAdvanceMillis(20);
+    }
+    a->update(); b->update();
+    assert(!a->isEnabled() && b->isEnabled() && simple->getActiveCount() == 1);
+    second.unset(); b->update();
+    assert(simple->getActiveCount() == 0);
+
+    a->setContinuousPowerUsage(HelioSingleMeasurement(60.0f, Helio_UnitsType_Power_Wattage));
+    b->setContinuousPowerUsage(HelioSingleMeasurement(60.0f, Helio_UnitsType_Power_Wattage));
+    regulated->setPowerUnits(Helio_UnitsType_Power_Wattage);
+    a->setParentRail(regulated);
+    b->setParentRail(regulated);
+    first = a->HelioActuator::enableActuator(Helio_DirectionMode_Forward, 1.0f, 100);
+    second = b->HelioActuator::enableActuator(Helio_DirectionMode_Forward, 1.0f, 100);
+    for (int i = 0; i < 5; ++i) {
+        a->update(); b->update();
+        assert(a->isEnabled() && !b->isEnabled());
+        assert(regulated->getCapacity() > 0.5f && regulated->getCapacity() < 1.0f);
+        hostAdvanceMillis(20);
+    }
+    a->update(); b->update();
+    assert(!a->isEnabled() && b->isEnabled());
+    second.unset(); b->update();
+
+    HelioActuatorAttachment attachment(nullptr, 0);
+    attachment.setObject(a);
+    attachment.setRateMultiplier(0.5f);
+    attachment.setupActivation(Helio_DirectionMode_Forward, 1.0f, (millis_t)-1);
+    assert(attachment.getTimeLeft() == (millis_t)-1);
+    attachment.setupActivation(Helio_DirectionMode_Forward, 1.0f, 100);
+    assert(attachment.getTimeLeft() == 50);
+    attachment.enableActivation();
+    a->update();
+    assert(a->isEnabled());
+    hostAdvanceMillis(50);
+    a->update();
+    assert(!a->isEnabled());
+
+    attachment.setupActivation(Helio_DirectionMode_Forward, 1.0f, (millis_t)-1);
+    attachment.enableActivation(); a->update();
+    assert(a->isEnabled());
+    attachment.setObject(b);
+    a->update();
+    assert(!a->isEnabled());
+    attachment.enableActivation(); b->update();
+    assert(b->isEnabled());
+    // A negligible residual from rate calculations is effectively zero,
+    // including for an unlimited binary activation.
+    attachment.setRateMultiplier(FLT_EPSILON * 0.5f);
+    b->update();
+    assert(!b->isEnabled() && attachment.getTimeLeft() == 0);
+    attachment.setRateMultiplier(0.5f);
+    attachment.enableActivation(); b->update();
+    assert(b->isEnabled());
+    attachment.setRateMultiplier(0.0f);
+    b->update();
+    assert(!b->isEnabled());
+
+    auto running = a->HelioActuator::enableActuator(Helio_DirectionMode_Forward, 1.0f, (millis_t)-1);
+    a->update();
+    assert(a->isEnabled());
+    running = HelioActivation(Helio_DirectionMode_Stop, 0.0f, 50, Helio_ActivationFlags_None);
+    a->update();
+    assert(!a->isEnabled());
+    hostAdvanceMillis(50); a->update();
+    assert(running.isDone());
+
+    hostUseRealMillis();
+}
+
 int main()
 {
+    testRailSchedulingAndRates();
     testActivationAccounting();
     testMotorLifecycle();
     testRelayMotorPinLifecycle();

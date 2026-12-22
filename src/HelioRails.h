@@ -78,7 +78,7 @@ public:
 
     virtual void setPowerUnits(Helio_UnitsType powerUnits) override;
 
-    inline int getActiveCount() { return _activeCount; }
+    int getActiveCount();
 
 protected:
     int _activeCount;                                       // Current active count
@@ -127,6 +127,7 @@ protected:
     void handleActivation(HelioActuator *actuator);
     friend class HelioRail;
 
+    float getCurrentPowerUsage(bool poll);
     void handlePower(const HelioMeasurement *measurement);
 };
 

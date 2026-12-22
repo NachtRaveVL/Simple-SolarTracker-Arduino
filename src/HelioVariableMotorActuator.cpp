@@ -77,16 +77,24 @@ HelioVariableMotorActuator::~HelioVariableMotorActuator()
 
 void HelioVariableMotorActuator::update()
 {
-    HelioActuator::update();
     _position.updateIfNeeded(true);
     _speed.updateIfNeeded(true);
     _minimum.updateIfNeeded(true);
     _maximum.updateIfNeeded(true);
+    if (_enabled && ((_signedIntensity < 0.0f && isMinTravel(true)) || (_signedIntensity > 0.0f && isMaxTravel(true)))) {
+        _disableActuator();
+        setNeedsUpdate();
+    }
+    HelioActuator::update();
 
     if (_enabled) {
         millis_t time = millis();
         if (time - _travelTimeAccum >= HELIO_ACT_TRAVELCALC_UPDATEMS) {
             handleTravelTime(time);
+            if ((_signedIntensity < 0.0f && isMinTravel(false)) || (_signedIntensity > 0.0f && isMaxTravel(false))) {
+                _disableActuator();
+                setNeedsUpdate();
+            }
         }
     }
 }
@@ -282,13 +290,15 @@ Pair<float,float> HelioVariableMotorActuator::getTravelRange() const
 bool HelioVariableMotorActuator::isMinTravel(bool poll)
 {
     if (_minimum.isTriggered(poll)) { return true; }
-    return _position.getMeasurementValue(poll) <= _travelRange.first + FLT_EPSILON;
+    auto position = _position.getMeasurement(poll);
+    return position.isSet() && position.value <= _travelRange.first + FLT_EPSILON;
 }
 
 bool HelioVariableMotorActuator::isMaxTravel(bool poll)
 {
     if (_maximum.isTriggered(poll)) { return true; }
-    return _position.getMeasurementValue(poll) >= _travelRange.second - FLT_EPSILON;
+    auto position = _position.getMeasurement(poll);
+    return position.isSet() && position.value >= _travelRange.second - FLT_EPSILON;
 }
 
 HelioSensorAttachment &HelioVariableMotorActuator::getPositionSensorAttachment()

@@ -55,8 +55,9 @@ void HelioRail::update()
 
 bool HelioRail::addLinkage(HelioObject *object)
 {
+    const bool alreadyLinked = hasLinkage(object);
     if (HelioObject::addLinkage(object)) {
-        if (object->isActuatorType()) {
+        if (!alreadyLinked && object->isActuatorType()) {
             HELIO_HARD_ASSERT(isSimpleClass() || isRegulatedClass(), HStr_Err_OperationFailure);
             if (isSimpleClass()) {
                 auto methodSlot = MethodSlot<HelioSimpleRail, HelioActuator *>((HelioSimpleRail *)this, &HelioSimpleRail::handleActivation);
@@ -74,7 +75,7 @@ bool HelioRail::addLinkage(HelioObject *object)
 bool HelioRail::removeLinkage(HelioObject *object)
 {
     if (HelioObject::removeLinkage(object)) {
-        if (((HelioObject *)object)->isActuatorType()) {
+        if (!hasLinkage(object) && object->isActuatorType()) {
             HELIO_HARD_ASSERT(isSimpleClass() || isRegulatedClass(), HStr_Err_OperationFailure);
             if (isSimpleClass()) {
                 auto methodSlot = MethodSlot<HelioSimpleRail, HelioActuator *>((HelioSimpleRail *)this, &HelioSimpleRail::handleActivation);
@@ -136,14 +137,27 @@ HelioSimpleRail::HelioSimpleRail(const HelioSimpleRailData *dataIn)
 
 bool HelioSimpleRail::canActivate(HelioActuator *actuator)
 {
-    (void)actuator;
-    return _activeCount < _maxActiveAtOnce;
+    const int count = getActiveCount();
+    if (_maxActiveAtOnce <= 0) { return false; }
+    return actuator && actuator->isEnabled() && hasLinkage(actuator)
+        ? count <= _maxActiveAtOnce : count < _maxActiveAtOnce;
 }
 
 float HelioSimpleRail::getCapacity(bool poll)
 {
     (void)poll;
-    return _activeCount / (float)_maxActiveAtOnce;
+    return _maxActiveAtOnce > 0 ? getActiveCount() / (float)_maxActiveAtOnce : 1.0f;
+}
+
+int HelioSimpleRail::getActiveCount()
+{
+    int count = 0;
+    auto links = getLinkages();
+    for (int i = 0; links.second && i < links.first && links.second[i].first; ++i) {
+        auto object = links.second[i].first;
+        if (object->isActuatorType() && static_cast<HelioActuator *>(object)->isEnabled()) { ++count; }
+    }
+    return count;
 }
 
 void HelioSimpleRail::setPowerUnits(Helio_UnitsType powerUnits)
@@ -162,13 +176,9 @@ void HelioSimpleRail::saveToData(HelioData *dataOut)
 
 void HelioSimpleRail::handleActivation(HelioActuator *actuator)
 {
-    bool activeCountBefore = _activeCount;
-
-    if (actuator->isEnabled()) {
-        _activeCount++;
-    } else {
-        _activeCount--;
-    }
+    (void)actuator;
+    const int activeCountBefore = _activeCount;
+    _activeCount = getActiveCount();
 
     if (_activeCount < activeCountBefore) {
         #ifdef HELIO_USE_MULTITASKING
@@ -220,15 +230,35 @@ SharedPtr<HelioObjInterface> HelioRegulatedRail::getSharedPtrFor(const HelioObjI
 
 bool HelioRegulatedRail::canActivate(HelioActuator *actuator)
 {
-    if (_limitTrigger.isTriggered()) { return false; }
-    HelioSingleMeasurement powerReq = actuator->getContinuousPowerUsage().asUnits(getPowerUnits(), getRailVoltage());
-    return _powerUsage.getMeasurementValue(true) + powerReq.value < (HELIO_RAILS_FRACTION_SATURATED * _maxPower) - FLT_EPSILON;
+    if (!actuator || _limitTrigger.isTriggered() || (!isfinite(_maxPower) || _maxPower < 0.0f || isFPEqual(_maxPower, 0.0f))) { return false; }
+    float power = getCurrentPowerUsage(true);
+    if (!(actuator->isEnabled() && hasLinkage(actuator))) {
+        power += actuator->getContinuousPowerUsage().asUnits(getPowerUnits(), getRailVoltage()).value;
+    }
+    return power < (HELIO_RAILS_FRACTION_SATURATED * _maxPower) - FLT_EPSILON;
 }
 
 float HelioRegulatedRail::getCapacity(bool poll)
 {
-    if (_limitTrigger.isTriggered(poll)) { return 1.0f; }
-    return _powerUsage.getMeasurementValue(poll) / (HELIO_RAILS_FRACTION_SATURATED * _maxPower);
+    if (_limitTrigger.isTriggered(poll) || (!isfinite(_maxPower) || _maxPower < 0.0f || isFPEqual(_maxPower, 0.0f))) { return 1.0f; }
+    return getCurrentPowerUsage(poll) / (HELIO_RAILS_FRACTION_SATURATED * _maxPower);
+}
+
+float HelioRegulatedRail::getCurrentPowerUsage(bool poll)
+{
+    if (_powerUsage.isSet()) { return _powerUsage.getMeasurementValue(poll); }
+    float power = 0.0f;
+    auto links = getLinkages();
+    for (int i = 0; links.second && i < links.first && links.second[i].first; ++i) {
+        auto object = links.second[i].first;
+        if (object->isActuatorType()) {
+            auto actuator = static_cast<HelioActuator *>(object);
+            if (actuator->isEnabled()) {
+                power += actuator->getContinuousPowerUsage().asUnits(getPowerUnits(), getRailVoltage()).value;
+            }
+        }
+    }
+    return power;
 }
 
 void HelioRegulatedRail::setPowerUnits(Helio_UnitsType powerUnits)
@@ -266,17 +296,11 @@ void HelioRegulatedRail::saveToData(HelioData *dataOut)
 
 void HelioRegulatedRail::handleActivation(HelioActuator *actuator)
 {
-    if (!getPowerUsageSensor(true) && actuator) {
-        auto powerReq = actuator->getContinuousPowerUsage().asUnits(getPowerUnits(), getRailVoltage());
-        auto powerUsage = getPowerUsageSensorAttachment().getMeasurement(true);
-        bool enabled = actuator->isEnabled();
-
-        if (enabled) {
-            powerUsage.value += powerReq.value;
-        } else {
-            powerUsage.value -= powerReq.value;
-        }
-
+    if (!_powerUsage.isSet() && actuator) {
+        const bool enabled = actuator->isEnabled();
+        auto powerUsage = getPowerUsageSensorAttachment().getMeasurement();
+        powerUsage.value = getCurrentPowerUsage(false);
+        powerUsage.units = getPowerUnits();
         getPowerUsageSensorAttachment().setMeasurement(powerUsage);
 
         if (!enabled) {
