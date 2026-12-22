@@ -184,6 +184,11 @@ void HelioActuator::update()
         }
 
         _enableActuator(drivingIntensity);
+        if (!_enabled) {
+            for (auto handleIter = _handles.begin(); handleIter != _handles.end(); ++handleIter) {
+                (*handleIter)->checkTime = 0;
+            }
+        }
     }
     _needsUpdate = false;
 }
@@ -340,10 +345,11 @@ void HelioRelayActuator::_enableActuator(float intensity)
             _enabled = true;
             _outputPin.activate();
         } else {
+            _enabled = false;
             _outputPin.deactivate();
         }
 
-        if (!wasEnabled) { handleActivation(); }
+        if (wasEnabled != _enabled) { handleActivation(); }
     }
 }
 
@@ -374,6 +380,9 @@ HelioRelayMotorActuator::HelioRelayMotorActuator(Helio_ActuatorType actuatorType
       _position(this), _speed(this), _minimum(this), _maximum(this), _travelRange(travelRange),
       _travelPosStart(0.0f), _travelDistAccum(0.0f), _travelTimeStart(0), _travelTimeAccum(0)
 {
+    HELIO_HARD_ASSERT(_outputPin2.isValid(), SFP(HStr_Err_InvalidPinOrType));
+    _outputPin2.init();
+    _outputPin2.deactivate();
     _position.setMeasurementUnits(getDistanceUnits());
     _speed.setMeasurementUnits(getSpeedUnits());
 
@@ -390,6 +399,9 @@ HelioRelayMotorActuator::HelioRelayMotorActuator(const HelioMotorActuatorData *d
       _travelRange(make_pair(dataIn->travelRange[0], dataIn->travelRange[1])),
       _travelPosStart(0.0f), _travelDistAccum(0.0f), _travelTimeStart(0), _travelTimeAccum(0)
 {
+    HELIO_HARD_ASSERT(_outputPin2.isValid(), SFP(HStr_Err_InvalidPinOrType));
+    _outputPin2.init();
+    _outputPin2.deactivate();
     _position.setMeasurementUnits(getDistanceUnits());
     _position.initObject(dataIn->positionSensor);
 
@@ -405,6 +417,14 @@ HelioRelayMotorActuator::HelioRelayMotorActuator(const HelioMotorActuatorData *d
     HELIO_SOFT_ASSERT(_maximum, SFP(HStr_Err_AllocationFailure));
 }
 
+HelioRelayMotorActuator::~HelioRelayMotorActuator()
+{
+    // The inherited relay destructor owns only output A.
+    if (_outputPin.isValid()) { _outputPin.deactivate(); }
+    if (_outputPin2.isValid()) { _outputPin2.deactivate(); }
+    _enabled = false;
+}
+
 void HelioRelayMotorActuator::update()
 {
     HelioActuator::update();
@@ -414,10 +434,9 @@ void HelioRelayMotorActuator::update()
     _minimum.updateIfNeeded(true);
     _maximum.updateIfNeeded(true);
 
-    if (_travelTimeStart) {
-        millis_t time = nzMillis();
-        millis_t duration = time - _travelTimeStart;
-        if (duration >= HELIO_ACT_TRAVELCALC_UPDATEMS) {
+    if (_enabled) {
+        millis_t time = millis();
+        if (time - _travelTimeAccum >= HELIO_ACT_TRAVELCALC_UPDATEMS) {
             handleTravelTime(time);
         }
     }
@@ -446,25 +465,24 @@ float HelioRelayMotorActuator::getDriveIntensity() const
 
 void HelioRelayMotorActuator::_enableActuator(float intensity)
 {
-    bool wasEnabled = _enabled;
     intensity = constrain(intensity, -1.0f, 1.0f);
+    if (isFPEqual(intensity, 0.0f)) { _disableActuator(); return; }
 
     if (_outputPin.isValid() && _outputPin2.isValid()) {
+        bool wasEnabled = _enabled;
+        // Account movement using the previous direction before switching outputs.
+        if (wasEnabled && (_intensity < 0.0f) != (intensity < 0.0f)) {
+            handleTravelTime(millis());
+        }
         _intensity = intensity;
-        if (!isFPEqual(_intensity, 0.0f)) {
-            _enabled = true;
-            if (_intensity > 0) {
-                _outputPin.activate();
-                _outputPin2.deactivate();
-            } else {
-                _outputPin.deactivate();
-                _outputPin2.activate();
-            }
+        _enabled = true;
+        if (_intensity > 0) {
+            _outputPin2.deactivate();
+            _outputPin.activate();
         } else {
             _outputPin.deactivate();
-            _outputPin2.deactivate();
+            _outputPin2.activate();
         }
-
         if (!wasEnabled) { handleActivation(); }
     }
 }
@@ -479,13 +497,13 @@ void HelioRelayMotorActuator::_disableActuator()
         _outputPin2.deactivate();
 
         if (wasEnabled) { handleActivation(); }
+        _intensity = 0.0f;
     }
 }
 
 void HelioRelayMotorActuator::handleActivation()
 {
-    millis_t time = nzMillis();
-    HelioActuator::handleActivation();
+    millis_t time = millis();
 
     if (_enabled) {
         auto position = _position.getMeasurement(true);
@@ -494,7 +512,7 @@ void HelioRelayMotorActuator::handleActivation()
         _travelTimeStart = _travelTimeAccum = time;
         _travelPosStart = position.value;
     } else {
-        if (_travelTimeAccum < time) { handleTravelTime(time); }
+        if (_travelTimeAccum != time) { handleTravelTime(time); }
         _travelTimeAccum = 0;
 
         // Sensorless motors otherwise appear to stop instantly in software even though the
@@ -521,6 +539,8 @@ void HelioRelayMotorActuator::handleActivation()
         // while the motor is stopped.
         _travelTimeStart = 0;
     }
+
+    HelioActuator::handleActivation();
 }
 
 bool HelioRelayMotorActuator::canTravel(Helio_DirectionMode direction, float distance, Helio_UnitsType distanceUnits)
@@ -686,7 +706,7 @@ void HelioRelayMotorActuator::handleTravelTime(millis_t time)
         if (!getSpeedSensor()) {
             auto timeDelta = (time - _travelTimeAccum) / (float)secondsToMillis(SECS_PER_MIN);
             auto distDelta = travelDistTotal - _travelDistAccum;
-            _speed.setMeasurement(distDelta / timeDelta);
+            if (timeDelta > FLT_EPSILON) { _speed.setMeasurement(distDelta / timeDelta); }
         }
 
         _travelDistAccum = travelDistTotal;
@@ -781,6 +801,7 @@ void HelioVariableActuator::_disableActuator()
 
     if (_outputPin.isValid()) {
         _enabled = false;
+        _intensity = 0.0f;
         _outputPin.analogWrite_raw(0);
 
         if (wasEnabled) { handleActivation(); }

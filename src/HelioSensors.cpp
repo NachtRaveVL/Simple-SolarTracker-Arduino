@@ -116,8 +116,8 @@ bool HelioSensor::isTakingMeasurement() const
 
 void HelioSensor::yieldForMeasurement(millis_t timeout)
 {
-    timeout = millis() + timeout;
-    while (isTakingMeasurement() && timeout - millis() > 0) { yield(); }
+    const millis_t start = millis();
+    while (isTakingMeasurement() && millis() - start < timeout) { yield(); }
 }
 
 HelioAttachment &HelioSensor::getParentPanelAttachment()
